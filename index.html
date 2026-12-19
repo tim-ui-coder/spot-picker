@@ -51,18 +51,37 @@
       </div>
     </div>
 
+    <!-- 搜尋框 -->
+    <div class="max-w-lg mx-auto mt-2.5 relative">
+      <input
+        type="search"
+        id="searchInput"
+        oninput="renderSpots()"
+        placeholder="搜尋店名、備註、推薦人或分類..."
+        class="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white text-sm focus:outline-none focus:border-slate-900"
+      >
+      <span class="absolute left-3 top-2.5 text-sm text-slate-400">🔍</span>
+      <button
+        type="button"
+        id="clearSearchBtn"
+        onclick="clearSearch()"
+        class="hidden absolute right-2.5 top-2 text-xs text-slate-400 hover:text-slate-700 px-1"
+      >✕</button>
+    </div>
+
     <!-- 範圍與狀態篩選 -->
-    <div class="max-w-lg mx-auto mt-2.5 flex items-center justify-between gap-2 text-xs">
+    <div class="max-w-lg mx-auto mt-2 flex items-center justify-between gap-2 text-xs">
       <div class="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar" id="radiusSelector">
         <button onclick="setRadius(1000)" data-r="1000" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">1 km</button>
-        <button onclick="setRadius(3000)" data-r="3000" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-900 text-white font-medium">3 km</button>
-        <button onclick="setRadius(10000)" data-r="10000" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">10 km</button>
+        <button onclick="setRadius(3000)" data-r="3000" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">3 km</button>
+        <button onclick="setRadius(10000)" data-r="10000" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-900 text-white font-medium">10 km</button>
         <button onclick="setRadius(9999999)" data-r="9999999" class="radius-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">全部</button>
       </div>
       <select id="statusFilter" onchange="renderSpots()" class="shrink-0 px-2.5 py-1 rounded-full border border-slate-300 bg-white text-slate-700 font-medium">
         <option value="ALL">所有狀態</option>
         <option value="沒去過">沒去過</option>
         <option value="去過">去過</option>
+        <option value="優秀">優秀</option>
         <option value="不好">不好</option>
       </select>
     </div>
@@ -89,7 +108,7 @@
     <div id="emptyState" class="hidden text-center py-14 bg-white rounded-2xl border border-dashed border-slate-300 mt-2 px-4">
       <p class="text-3xl mb-2">🧭</p>
       <p id="emptyTitle" class="font-semibold text-slate-700">這個條件下目前沒有口袋名單</p>
-      <p id="emptyDesc" class="text-xs text-slate-500 mt-1">試著放寬範圍、切換狀態或新增地點</p>
+      <p id="emptyDesc" class="text-xs text-slate-500 mt-1">試著放寬「鄰近範圍」、清除搜尋、切換狀態或新增地點</p>
       <button id="retrySyncBtn" onclick="refreshAll()" class="hidden mt-4 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">
         重新同步
       </button>
@@ -147,6 +166,7 @@
             <select id="inputStatus" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:border-slate-900">
               <option value="沒去過" selected>沒去過</option>
               <option value="去過">去過</option>
+              <option value="優秀">優秀</option>
               <option value="不好">不好</option>
             </select>
           </div>
@@ -196,18 +216,20 @@
     let allSpots = [];
     let allCategories = [];
     let userLocation = null;
-    let currentRadius = 3000;
+    let currentRadius = 10000; // 預設 10 km
     let currentCategory = 'ALL';
     let lastFetchError = null;
 
     function normalizeStatus(raw) {
       const s = String(raw || '').trim();
       if (s === '去過') return '去過';
+      if (s === '優秀') return '優秀';
       if (s === '不好') return '不好';
       return '沒去過';
     }
 
     function getStatusBadgeClass(status) {
+      if (status === '優秀') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
       if (status === '去過') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
       if (status === '不好') return 'bg-rose-50 text-rose-700 border-rose-200';
       return 'bg-amber-50 text-amber-700 border-amber-200';
@@ -230,8 +252,16 @@
     window.addEventListener('DOMContentLoaded', () => {
       const savedAuthor = localStorage.getItem('spot_picker_author');
       if (savedAuthor) document.getElementById('inputAddedBy').value = savedAuthor;
+      updateRadiusButtons();
       refreshAll();
     });
+
+    function clearSearch() {
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      renderSpots();
+      input.focus();
+    }
 
     async function refreshAll() {
       lastFetchError = null;
@@ -368,6 +398,8 @@
       const emptyDesc = document.getElementById('emptyDesc');
       const retryBtn = document.getElementById('retrySyncBtn');
       const statusFilter = document.getElementById('statusFilter').value;
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+      document.getElementById('clearSearchBtn').classList.toggle('hidden', !query);
 
       if (lastFetchError && allSpots.length === 0) {
         listEl.classList.add('hidden');
@@ -386,20 +418,26 @@
       }));
       if (userLocation) enriched.sort((a, b) => a.distance - b.distance);
 
-      const nearbySpots = enriched.filter(s => !userLocation || currentRadius >= 9999999 || s.distance <= currentRadius);
-      updatePickerGrid(nearbySpots);
+      // 搜尋有輸入時，預設跨範圍找全區，避免被 10 km 擋掉想找的店
+      const radiusPool = query
+        ? enriched
+        : enriched.filter(s => !userLocation || currentRadius >= 9999999 || s.distance <= currentRadius);
 
-      const finalSpots = nearbySpots.filter(s => {
+      updatePickerGrid(radiusPool);
+
+      const finalSpots = radiusPool.filter(s => {
         const matchCat = currentCategory === 'ALL' || (s.category || '').trim() === currentCategory;
         const matchStatus = statusFilter === 'ALL' || s.status === statusFilter;
-        return matchCat && matchStatus;
+        const matchQuery = !query || [s.name, s.note, s.addedBy, s.category, s.status]
+          .some(field => String(field || '').toLowerCase().includes(query));
+        return matchCat && matchStatus && matchQuery;
       });
 
       if (finalSpots.length === 0) {
         listEl.classList.add('hidden');
         emptyEl.classList.remove('hidden');
         emptyTitle.textContent = '這個條件下目前沒有口袋名單';
-        emptyDesc.textContent = '試著放寬「鄰近範圍」、切換狀態篩選或新增地點';
+        emptyDesc.textContent = '試著放寬「鄰近範圍」、清除搜尋、切換狀態或新增地點';
         return;
       }
 
@@ -429,6 +467,7 @@
                     class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${badgeCls} focus:outline-none">
                     <option value="沒去過" ${spot.status === '沒去過' ? 'selected' : ''}>沒去過</option>
                     <option value="去過" ${spot.status === '去過' ? 'selected' : ''}>去過</option>
+                    <option value="優秀" ${spot.status === '優秀' ? 'selected' : ''}>優秀</option>
                     <option value="不好" ${spot.status === '不好' ? 'selected' : ''}>不好</option>
                   </select>
                 </div>
