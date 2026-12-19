@@ -259,20 +259,35 @@
       });
     }
 
-    async function fetchSpotsFromSheet() {
-      try {
-        const response = await fetch(API_URL);
-        const result = await response.json();
-        if (result.status === 'success' && Array.isArray(result.data)) {
-          allSpots = result.data.filter(item => item.name && item.lat && item.lng);
-        }
-      } catch (error) {
-        console.error("讀取試算表失敗:", error);
-        alert("讀取 Google 試算表失敗，請確認 Apps Script 部署權限設為「所有人」。");
-      } finally {
-        document.getElementById('loadingIndicator').classList.add('hidden');
-      }
+async function fetchSpotsFromSheet() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000); // 10 秒逾時
+
+  try {
+    const response = await fetch(API_URL, { signal: controller.signal, cache: 'no-store' });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
+    const result = await response.json();
+    if (result.status === 'success' && Array.isArray(result.data)) {
+      allSpots = result.data.filter(item => item.name && item.lat && item.lng);
+    } else {
+      throw new Error('回傳資料格式不符');
+    }
+  } catch (error) {
+    console.error("讀取試算表失敗:", error);
+    const statusEl = document.getElementById('locationStatus');
+    if (statusEl) {
+      statusEl.textContent = error.name === 'AbortError'
+        ? "⚠️ 同步逾時，請檢查網路或 GAS 回應速度"
+        : "⚠️ 無法讀取試算表，請確認 GAS 權限與部署版本";
+    }
+  } finally {
+    clearTimeout(timer);
+    document.getElementById('loadingIndicator').classList.add('hidden');
+  }
+}
+
 
     // 核心升級：從試算表資料中自動萃取所有分類，重建膠囊列與下拉建議
     function buildDynamicCategories() {
